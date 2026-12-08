@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<title>Tikker Royale</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tikker Royale">
+<meta name="theme-color" content="#14161a">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;600;800&display=swap">
+<style>
+/* VOICE: spannend buitenspel, kort en luid
+   IDEA: een battle-royale HUD over een echte dorpskaart
+   PICTURE: de kaart zelf met de krimpende oranje zone
+   COLOUR: inktzwart chrome, signaaloranje zone, tikker-rood, loper-blauw
+   TYPE: Archivo Black titels + Archivo  LAYOUT: kaart vol scherm, HUD boven, sheet onder */
+:root{--bg:#14161a;--card:#1e2127;--line:#2e333b;--ink:#f3f4f6;--mute:#9aa1ab;--zone:#ff6a1a;--it:#ef3340;--run:#3b8bff;--ok:#2fbf71;
+  --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Archivo Black",Archivo,sans-serif;font-weight:400;line-height:1.05;margin:0}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;overflow-y:auto;padding:calc(var(--st) + 20px) 18px calc(var(--sb) + 20px)}
+.screen.on{display:flex}
+.wrap{width:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.logo{font-size:44px;letter-spacing:-1px}.logo span{color:var(--zone)}
+.sub{color:var(--mute);margin:4px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+label{font-size:14px;color:var(--mute);display:flex;flex-direction:column;gap:6px}
+input,select{font:inherit;font-size:17px;color:var(--ink);background:#0f1114;border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;width:100%}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--zone);outline-offset:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.chk{flex-direction:row;align-items:center;gap:10px;color:var(--ink)}.chk input{width:24px;min-height:24px;height:24px;accent-color:var(--zone)}
+button{font:800 17px Archivo,sans-serif;border:0;border-radius:14px;min-height:52px;padding:0 18px;cursor:pointer;color:#fff;background:var(--zone)}
+button.alt{background:#2a2f37}button.red{background:var(--it)}button.sm{min-height:40px;font-size:15px;padding:0 12px;border-radius:10px}
+button:disabled{opacity:.4}
+.code{font-family:"Archivo Black";font-size:40px;letter-spacing:6px;color:var(--zone)}
+.plist{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.plist li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:#0f1114;border-radius:10px}
+.tag{font-size:12px;padding:3px 8px;border-radius:99px;background:#2a2f37;color:var(--mute);white-space:nowrap}
+.tag.host{background:var(--zone);color:#111}.tag.gps{background:var(--ok);color:#06210f}
+#lmap{height:260px;border-radius:12px;overflow:hidden}
+.hint{font-size:13px;color:var(--mute)}
+.banner{background:#3a2a10;color:#ffd79a;border-radius:12px;padding:10px 12px;font-size:14px}
+/* GAME */
+#game{padding:0}
+#map{position:absolute;inset:0;background:#d9d9d9}
+.hud{position:absolute;left:0;right:0;top:0;z-index:500;padding:calc(var(--st) + 10px) 12px 0;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.role{pointer-events:auto;border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;box-shadow:0 6px 20px #0006}
+.role.it{background:var(--it)}.role.run{background:var(--run)}
+.role .big{font-size:26px}.role small{display:block;font-size:14px;opacity:.9}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.stat{background:#14161ae6;border-radius:12px;padding:8px 10px;text-align:center}
+.stat b{display:block;font-family:"Archivo Black";font-size:20px;white-space:nowrap}.stat span{font-size:12px;color:var(--mute)}
+.out{pointer-events:auto;background:var(--zone);color:#111;font-weight:800;border-radius:12px;padding:10px 14px;text-align:center;display:none;animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.65}}
+@media(prefers-reduced-motion:reduce){.out{animation:none}}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:500;background:var(--bg);border-radius:20px 20px 0 0;padding:12px 14px calc(var(--sb) + 12px);max-height:46%;display:flex;flex-direction:column;gap:10px;box-shadow:0 -6px 24px #0007}
+.sheet h2{font-size:18px}
+.tlist{overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.tl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 8px 8px 14px}
+.tl b{display:block}.tl span{font-size:13px;color:var(--mute)}
+.tl button{min-width:96px;background:var(--it);font-family:"Archivo Black";font-size:20px}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.flash{position:fixed;inset:0;z-index:2000;background:var(--it);display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;gap:14px}
+.flash .big{font-size:56px}
+.toast{position:fixed;left:12px;right:12px;bottom:calc(var(--sb) + 16px);z-index:1500;background:#fff;color:#111;border-radius:14px;padding:12px 14px;display:none;align-items:center;justify-content:space-between;gap:10px;font-weight:600;box-shadow:0 8px 30px #0008}
+.toast button{min-height:40px;font-size:15px}
+.pin{background:none;border:0}
+.pin div{transform:translate(-50%,-100%);display:inline-flex;flex-direction:column;align-items:center;white-space:nowrap}
+.pin b{background:#111;color:#fff;font:700 12px Archivo;padding:3px 7px;border-radius:8px}
+.pin i{width:16px;height:16px;border-radius:50%;border:3px solid #fff;margin-top:3px;box-shadow:0 1px 4px #0008}
+.pin.old b{opacity:.6}
+.res li b{font-family:"Archivo Black"}
+.res li:first-child{background:var(--zone);color:#111}
+</style>
+</head>
+<body>
+
+<!-- HOME -->
+<section class="screen on" id="home"><div class="wrap">
+  <div><h1 class="logo">Tikker<span>Royale</span></h1>
+  <p class="sub">Tikkertje met een krimpende zone. De tikker ziet iedereen, niemand ziet de tikker.</p></div>
+  <div class="banner" id="modeBanner" hidden>Geen verbinding met de spelserver. Check je internet…</div>
+  <div class="card">
+    <label>Jouw naam<input id="name" maxlength="16" autocomplete="nickname" placeholder="bv. Sietse"></label>
+  </div>
+  <div class="card">
+    <label>Spelcode van een vriend<input id="joinCode" maxlength="5" autocapitalize="characters" placeholder="ABCD"></label>
+    <button id="btnJoin">Meedoen</button>
+  </div>
+  <button class="alt" id="btnCreate">Nieuw spel maken</button>
+  <p class="hint" id="homeErr"></p>
+</div></section>
+
+<!-- LOBBY -->
+<section class="screen" id="lobby"><div class="wrap">
+  <div><p class="sub">Spelcode</p><div class="code" id="lCode"></div>
+  <div class="tools" style="margin-top:8px"><button class="sm alt" id="btnShare">Kopieer uitnodiging</button><button class="sm alt" id="btnLeave">Verlaten</button></div></div>
+  <div class="card"><h2>Spelers</h2><ul class="plist" id="lPlayers"></ul>
+    <p class="hint" id="gpsHint">Locatie wordt opgevraagd… Sta "Locatie" toe in Safari.</p></div>
+  <div class="card" id="setCard">
+    <h2>Instellingen</h2>
+    <div class="row">
+      <label>Start-cirkel (m)<input type="number" id="sStart" min="50" step="50"></label>
+      <label>Eind-cirkel (m)<input type="number" id="sEnd" min="10" step="10"></label>
+    </div>
+    <div class="row">
+      <label>Speelduur (min)<input type="number" id="sDur" min="5" step="5"></label>
+      <label>Krimp start na (min)<input type="number" id="sHold" min="0" step="1"></label>
+    </div>
+    <div class="row">
+      <label>Krimpen<select id="sStages"><option value="0">Vloeiend</option><option value="3">3 stappen</option><option value="4">4 stappen</option><option value="6">6 stappen</option></select></label>
+      <label>Terugtik-verbod (s)<input type="number" id="sCool" min="0" step="5"></label>
+    </div>
+    <label>Eerste tikker<select id="sFirst"></select></label>
+    <label class="chk"><input type="checkbox" id="sSee"> Lopers zien elkaar op de kaart</label>
+    <p class="hint">Middelpunt van de zone: tik op de kaart om te verplaatsen.</p>
+    <div id="lmap"></div>
+    <button class="sm alt" id="btnCenterMe">Middelpunt = mijn locatie</button>
+  </div>
+  <div class="card" id="setRead" hidden><h2>Instellingen</h2><p id="setTxt" class="hint"></p></div>
+  <button id="btnStart">Start spel</button>
+  <p class="hint" id="lobbyHint"></p>
+</div></section>
+
+<!-- GAME -->
+<section class="screen" id="game">
+  <div id="map"></div>
+  <div class="hud">
+    <div class="role" id="role"></div>
+    <div class="stats">
+      <div class="stat"><b id="tLeft">–</b><span>tijd over</span></div>
+      <div class="stat"><b id="tRad">–</b><span>zone</span></div>
+      <div class="stat"><b id="tEdge">–</b><span id="tEdgeL">tot rand</span></div>
+    </div>
+    <div class="out" id="out">BUITEN DE ZONE — ga terug!</div>
+  </div>
+  <div class="sheet">
+    <h2 id="shTitle"></h2>
+    <div class="tlist" id="tlist"></div>
+    <div class="tools"><button class="sm alt" id="btnMe">Mij</button><button class="sm alt" id="btnZone">Zone</button><button class="sm alt" id="btnG">Google Maps</button><button class="sm red" id="btnEnd" hidden>Spel stoppen</button></div>
+  </div>
+</section>
+
+<!-- END -->
+<section class="screen" id="end"><div class="wrap">
+  <h1 class="logo">Einde<span>!</span></h1>
+  <p class="sub">Wie was het kortst de tikker?</p>
+  <div class="card"><ul class="plist res" id="res"></ul></div>
+  <button id="btnAgain">Terug naar start</button>
+</div></section>
+
+<div class="flash" id="flash"><div class="big">JIJ BENT<br>HEM!</div><p>Je locatie is nu onzichtbaar. Jij ziet iedereen.</p><button class="alt" id="flashOk">Jagen!</button></div>
+<div class="toast" id="toast"><span id="toastTxt"></span><button class="sm" id="toastBtn" hidden>Ongedaan</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+
+/* ---------- opslag: openbare MQTT-server, versleuteld met de spelcode ---------- */
+let offset=0;const now=()=>Date.now()+offset;
+const BROKER=new URLSearchParams(location.search).get('broker')||'wss://broker.emqx.io:8084/mqtt';
+const enc=new TextEncoder(),dec=new TextDecoder();
+const sha=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)));
+const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
+function setPath(o,k,v){const ks=k.split('/');for(let i=0;i<ks.length-1;i++){if(typeof o[ks[i]]!=='object'||!o[ks[i]])o[ks[i]]={};o=o[ks[i]]}if(v===null)delete o[ks.at(-1)];else o[ks.at(-1)]=v}
+const setNet=ok=>{$('modeBanner').hidden=ok};
+let cli=null;const rooms={};
+function conn(){if(cli)return cli;
+  cli=mqtt.connect(BROKER,{clientId:'tr_'+me+'_'+Math.random().toString(36).slice(2,6),clean:true,reconnectPeriod:2000,connectTimeout:10000,keepalive:30});
+  cli.on('connect',()=>{setNet(true);for(const r of Object.values(rooms))r.subscribe()});
+  cli.on('offline',()=>setNet(false));cli.on('error',()=>setNet(false));
+  cli.on('message',(t,buf)=>{for(const r of Object.values(rooms))if(t.startsWith(r.base+'/'))r.onMsg(t.slice(r.base.length+1),buf)});
+  return cli}
+async function room(c){if(rooms[c])return rooms[c];
+  const base='trx/'+hex(await sha('tikker-royale/'+c)).slice(0,24);
+  const key=await crypto.subtle.importKey('raw',await sha('sleutel/'+c),'AES-GCM',false,['encrypt','decrypt']);
+  if(rooms[c])return rooms[c];
+  const r={base,game:null,players:{},subs:[],got:false,subAt:0};let et;
+  r.emit=()=>{if(!r.got)return;const g=r.game?{...clone(r.game),players:clone(r.players)}:null;r.subs.forEach(f=>f(g))};
+  r.queue=()=>{clearTimeout(et);et=setTimeout(r.emit,40)};
+  r.subscribe=()=>cli.subscribe(base+'/#',{qos:1},()=>{r.subAt=Date.now()});
+  r.onMsg=async(sub,buf)=>{let v=null;
+    if(buf&&buf.length){try{const u=new Uint8Array(buf);v=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},key,u.slice(12))))}catch(e){return}}
+    if(sub==='g'){r.game=v;r.got=true}else if(sub.startsWith('p/')){const id=sub.slice(2);if(v)r.players[id]=v;else delete r.players[id]}else return;
+    r.queue()};
+  r.pub=async(sub,obj)=>{let pl='';if(obj!=null){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(obj))));pl=new Uint8Array(12+ct.length);pl.set(iv);pl.set(ct,12)}
+    conn().publish(base+'/'+sub,pl,{qos:1,retain:true})};
+  rooms[c]=r;const cl=conn();if(cl.connected)r.subscribe();return r}
+const store={
+  async exists(c){const r=await room(c),t0=Date.now();
+    while(!r.got&&Date.now()-t0<12000&&!(r.subAt&&Date.now()-r.subAt>2500))await new Promise(f=>setTimeout(f,150));
+    return !!r.game},
+  sub(c,cb){let rr;room(c).then(r=>{rr=r;r.subs.push(cb);r.queue()});return()=>{if(rr)rr.subs=rr.subs.filter(f=>f!==cb)}},
+  async update(c,p){const r=await room(c);const all={...(clone(r.game)||{}),players:clone(r.players)};const ids=new Set();let g=false;
+    for(const k in p){setPath(all,k,p[k]);const ks=k.split('/');if(ks[0]==='players')ids.add(ks[1]);else g=true}
+    const players=all.players||{};delete all.players;
+    if(g){r.game=all;r.got=true;r.pub('g',all)}
+    for(const id of ids){if(players[id])r.players[id]=players[id];else delete r.players[id];r.pub('p/'+id,players[id]||null)}
+    r.queue()}
+};
+
+/* ---------- staat ---------- */
+let me=new URLSearchParams(location.search).get('as')||ls.get('tr_id');if(!me){me=Math.random().toString(36).slice(2,10);ls.set('tr_id',me)}
+let code=null,G=null,unsub=null,pos=null,lastSent={t:0,lat:0,lng:0},wasIt=false,seenTag=null;
+const DEF={startR:800,endR:60,dur:60,hold:5,stages:0,cool:30,see:false,lat:null,lng:null,first:'random'};
+$('name').value=ls.get('tr_name')||'';
+const qc=new URLSearchParams(location.search).get('code');if(qc)$('joinCode').value=qc.toUpperCase();
+
+const show=id=>{for(const s of document.querySelectorAll('.screen'))s.classList.toggle('on',s.id===id);if(id==='game')setTimeout(()=>gmap&&gmap.invalidateSize(),50);if(id==='lobby')setTimeout(()=>lmap&&lmap.invalidateSize(),50)};
+let toastT;function toast(t,undo){$('toastTxt').textContent=t;$('toastBtn').hidden=!undo;$('toast').style.display='flex';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',undo?8000:4000)}
+
+/* ---------- geluid ---------- */
+let ac;function beep(f=880,d=.18,n=1){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;o.connect(g);g.connect(ac.destination);const t=ac.currentTime+i*(d+.08);g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.start(t);o.stop(t+d)}}catch(e){}}
+document.addEventListener('touchend',()=>{try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}},{once:true});
+
+/* ---------- scherm aan houden ---------- */
+let wl=null;async function wake(){try{if('wakeLock' in navigator&&document.visibilityState==='visible')wl=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){wake();sendPos(true)}});
+
+/* ---------- geo ---------- */
+function dist(a,b,c,d){const R=6371000,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+const fmtM=m=>m>=1000?(m/1000).toFixed(1)+' km':Math.round(m)+' m';
+function startGeo(){
+  if(!navigator.geolocation){$('gpsHint').textContent='Deze browser geeft geen locatie.';return}
+  navigator.geolocation.watchPosition(p=>{pos={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};$('gpsHint').textContent='Locatie gevonden (±'+Math.round(pos.acc)+' m).';sendPos();render()},
+    e=>{$('gpsHint').textContent='Geen locatie: '+(e.code===1?'toestemming geweigerd. Instellingen › Privacy › Locatievoorzieningen › Safari: "Bij gebruik".':e.message)},
+    {enableHighAccuracy:true,maximumAge:0,timeout:20000});
+}
+function sendPos(force){
+  if(!code||!pos||!G)return;
+  const isIt=G.status==='live'&&G.tagger===me;
+  if(isIt){if(G.players?.[me]?.lat!=null)store.update(code,{['players/'+me+'/lat']:null,['players/'+me+'/lng']:null});return}
+  const moved=dist(pos.lat,pos.lng,lastSent.lat,lastSent.lng);
+  if(!force&&Date.now()-lastSent.t<3000&&moved<5)return;
+  lastSent={t:Date.now(),lat:pos.lat,lng:pos.lng};
+  store.update(code,{['players/'+me+'/lat']:pos.lat,['players/'+me+'/lng']:pos.lng,['players/'+me+'/acc']:Math.round(pos.acc),['players/'+me+'/t']:now()});
+}
+setInterval(()=>sendPos(true),10000);
+
+/* ---------- zone ---------- */
+function radius(g,t){const s=g.settings,st=g.startAt,hold=st+s.hold*60000,end=g.endAt;
+  if(t<=hold)return s.startR;let p=Math.min(1,(t-hold)/Math.max(1,end-hold));
+  if(+s.stages>0)p=Math.ceil(p*s.stages-1e-9)/s.stages;
+  return s.startR+(s.endR-s.startR)*p}
+
+/* ---------- home ---------- */
+function needName(){const n=$('name').value.trim();if(!n){$('homeErr').textContent='Vul eerst je naam in.';$('name').focus();return null}ls.set('tr_name',n);return n}
+$('btnCreate').onclick=async()=>{const n=needName();if(!n)return;
+  const c=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');$('btnCreate').disabled=true;
+  await store.update(c,{status:'lobby',host:me,created:now(),settings:{...DEF},['players/'+me]:{name:n,joined:now()}});
+  $('btnCreate').disabled=false;enter(c)};
+$('btnJoin').onclick=async()=>{const n=needName();if(!n)return;const c=$('joinCode').value.trim().toUpperCase();
+  if(!c){$('homeErr').textContent='Vul een spelcode in.';return}
+  $('btnJoin').disabled=true;$('homeErr').textContent='Zoeken naar spel '+c+'…';const ok=await store.exists(c);$('btnJoin').disabled=false;
+  if(!ok){$('homeErr').textContent='Spel '+c+' niet gevonden. Klopt de code?';return}$('homeErr').textContent='';
+  await store.update(c,{['players/'+me+'/name']:n,['players/'+me+'/joined']:now()});enter(c)};
+function enter(c){code=c;ls.set('tr_code',c);if(unsub)unsub();unsub=store.sub(c,g=>{G=g;onState()});startGeo();wake()}
+$('btnLeave').onclick=()=>{if(unsub)unsub();store.update(code,{['players/'+me]:null});code=null;G=null;ls.del('tr_code');show('home')};
+$('btnAgain').onclick=()=>{if(unsub)unsub();code=null;G=null;ls.del('tr_code');show('home')};
+$('btnShare').onclick=async()=>{const u=location.origin+location.pathname+'?code='+code;const t='Doe mee met Tikker Royale! Code '+code+': '+u;
+  try{if(navigator.share){await navigator.share({text:t});return}await navigator.clipboard.writeText(t);toast('Uitnodiging gekopieerd')}catch(e){toast('Code: '+code)}};
+
+/* ---------- lobby ---------- */
+let lmap,lcircle,lend,lmark;
+function initLmap(){if(lmap)return;lmap=L.map('lmap',{zoomControl:false,attributionControl:false}).setView([52.1,5.1],14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(lmap);
+  lmap.on('click',e=>{if(G.host===me)setS({lat:e.latlng.lat,lng:e.latlng.lng})})}
+const setS=o=>{const p={};for(const k in o)p['settings/'+k]=o[k];store.update(code,p)};
+for(const [id,k,num] of [['sStart','startR',1],['sEnd','endR',1],['sDur','dur',1],['sHold','hold',1],['sStages','stages',1],['sCool','cool',1],['sFirst','first',0]])
+  $(id).onchange=e=>setS({[k]:num?Math.max(0,+e.target.value||0):e.target.value});
+$('sSee').onchange=e=>setS({see:e.target.checked});
+$('btnCenterMe').onclick=()=>{if(pos)setS({lat:pos.lat,lng:pos.lng});else toast('Nog geen locatie')};
+function renderLobby(){
+  initLmap();const s=G.settings,ps=G.players||{},host=G.host===me;
+  $('lCode').textContent=code;
+  $('lPlayers').innerHTML=Object.entries(ps).map(([id,p])=>`<li><span>${esc(p.name)}${id===me?' (jij)':''}</span><span>${id===G.host?'<span class="tag host">host</span> ':''}<span class="tag ${p.lat!=null?'gps':''}">${p.lat!=null?'GPS ✓':'geen GPS'}</span></span></li>`).join('');
+  if(s.lat==null&&host&&pos)setS({lat:pos.lat,lng:pos.lng});
+  $('setCard').hidden=!host;$('setRead').hidden=host;
+  const sel=$('sFirst');const opts='<option value="random">Willekeurig</option>'+Object.entries(ps).map(([id,p])=>`<option value="${esc(id)}">${esc(p.name)}</option>`).join('');
+  if(sel.dataset.o!==opts){sel.innerHTML=opts;sel.dataset.o=opts}
+  for(const [id,k] of [['sStart','startR'],['sEnd','endR'],['sDur','dur'],['sHold','hold'],['sStages','stages'],['sCool','cool'],['sFirst','first']])if(document.activeElement!==$(id))$(id).value=s[k];
+  $('sSee').checked=!!s.see;
+  $('setTxt').textContent=`Zone ${s.startR} m → ${s.endR} m in ${s.dur} min, krimp begint na ${s.hold} min (${+s.stages?s.stages+' stappen':'vloeiend'}). Terugtik-verbod ${s.cool} s. Lopers zien elkaar: ${s.see?'ja':'nee'}.`;
+  if(s.lat!=null){const c=[s.lat,s.lng];
+    if(!lcircle){lcircle=L.circle(c,{radius:s.startR,color:'#ff6a1a',weight:3,fillOpacity:.08}).addTo(lmap);lend=L.circle(c,{radius:s.endR,color:'#ff6a1a',weight:2,dashArray:'6 6',fill:false}).addTo(lmap);lmap.fitBounds(lcircle.getBounds())}
+    lcircle.setLatLng(c).setRadius(s.startR);lend.setLatLng(c).setRadius(s.endR)}
+  if(pos){if(!lmark)lmark=L.circleMarker([pos.lat,pos.lng],{radius:7,color:'#fff',weight:3,fillColor:'#3b8bff',fillOpacity:1}).addTo(lmap);lmark.setLatLng([pos.lat,pos.lng])}
+  const n=Object.keys(ps).length;
+  $('btnStart').hidden=!host;$('btnStart').disabled=n<2||s.lat==null||s.endR>=s.startR;
+  $('lobbyHint').textContent=host?(n<2?'Wacht op minstens 2 spelers.':s.lat==null?'Kies een middelpunt op de kaart.':s.endR>=s.startR?'Eind-cirkel moet kleiner zijn dan start-cirkel.':'Iedereen klaar? Start!'):'Wachten tot de host start…';
+}
+$('btnStart').onclick=()=>{const ids=Object.keys(G.players||{}),s=G.settings;
+  const first=s.first!=='random'&&ids.includes(s.first)?s.first:ids[Math.random()*ids.length|0];const t=now();
+  store.update(code,{status:'live',startAt:t,endAt:t+s.dur*60000,tagger:first,taggerSince:t,lastTag:null,stats:null})};
+
+/* ---------- game ---------- */
+let gmap,gcircle,gend,meMark,marks={},fitted=false;
+function initGmap(){if(gmap)return;gmap=L.map('map',{zoomControl:false,attributionControl:false}).setView([G.settings.lat,G.settings.lng],16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(gmap);
+  const c=[G.settings.lat,G.settings.lng];
+  gcircle=L.circle(c,{radius:G.settings.startR,color:'#ff6a1a',weight:4,fillColor:'#ff6a1a',fillOpacity:.06}).addTo(gmap);
+  gend=L.circle(c,{radius:G.settings.endR,color:'#ff6a1a',weight:2,dashArray:'6 8',fill:false}).addTo(gmap)}
+$('btnMe').onclick=()=>pos&&gmap.setView([pos.lat,pos.lng],17);
+$('btnZone').onclick=()=>gmap.fitBounds(gcircle.getBounds(),{padding:[20,20]});
+$('btnG').onclick=()=>{const s=G.settings;location.href=`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`};
+$('btnEnd').onclick=()=>{if($('btnEnd').dataset.sure){store.update(code,{status:'ended',endAt:now()})}else{$('btnEnd').dataset.sure=1;$('btnEnd').textContent='Zeker? Tik nog eens';setTimeout(()=>{delete $('btnEnd').dataset.sure;$('btnEnd').textContent='Spel stoppen'},4000)}};
+$('flashOk').onclick=()=>$('flash').style.display='none';
+
+const st=id=>(G.stats||{})[id]||{};
+function tag(to){const t=now(),from=me,p=st(from),q=st(to);
+  store.update(code,{tagger:to,taggerSince:t,
+    ['stats/'+from+'/tTime']:(p.tTime||0)+(t-G.taggerSince),['stats/'+to+'/hits']:(q.hits||0)+1,
+    lastTag:{from,to,t,prevSince:G.taggerSince,prevT:p.tTime||0}})}
+$('toastBtn').onclick=()=>{const l=G.lastTag;if(!l||l.from!==me||G.tagger!==l.to)return;
+  store.update(code,{tagger:me,taggerSince:l.prevSince,['stats/'+me+'/tTime']:l.prevT,['stats/'+l.to+'/hits']:Math.max(0,(st(l.to).hits||1)-1),lastTag:null});
+  $('toast').style.display='none'};
+
+let lastOutBeep=0;
+function renderGame(){
+  initGmap();const s=G.settings,t=now(),ps=G.players||{},isIt=G.tagger===me,c=[s.lat,s.lng];
+  if(t>=G.endAt){store.update(code,{status:'ended'});return}
+  const r=radius(G,t);gcircle.setRadius(r);
+  if(!fitted){gmap.fitBounds(gcircle.getBounds(),{padding:[10,10]});fitted=true}
+  const left=Math.max(0,G.endAt-t),hold=G.startAt+s.hold*60000;
+  $('tLeft').textContent=Math.floor(left/60000)+':'+String(Math.floor(left/1000)%60).padStart(2,'0');
+  $('tRad').textContent=fmtM(r);
+  const tName=ps[G.tagger]?.name||'?';
+  $('role').className='role '+(isIt?'it':'run');
+  $('role').innerHTML=isIt?`<div><div class="big">JIJ BENT HEM</div><small>Jij bent onzichtbaar. Tik iemand!</small></div>`:`<div><div class="big">REN!</div><small>${esc(tName)} is de tikker — onzichtbaar</small></div>`;
+  let out=false;
+  if(pos){const d=dist(pos.lat,pos.lng,s.lat,s.lng);out=d>r;$('tEdge').textContent=fmtM(Math.abs(r-d));$('tEdgeL').textContent=out?'buiten zone':'tot rand';
+    if(!meMark)meMark=L.circleMarker([pos.lat,pos.lng],{radius:8,color:'#fff',weight:3,fillColor:isIt?'#ef3340':'#3b8bff',fillOpacity:1}).addTo(gmap);
+    meMark.setLatLng([pos.lat,pos.lng]).setStyle({fillColor:isIt?'#ef3340':'#3b8bff'})}
+  $('out').style.display=out?'block':'none';
+  if(out&&Date.now()-lastOutBeep>10000){lastOutBeep=Date.now();beep(440,.25,3)}
+  // wie mag ik zien?
+  const vis=isIt||s.see;const want={};
+  if(vis)for(const [id,p] of Object.entries(ps)){if(id===me||id===G.tagger||p.lat==null)continue;want[id]=p}
+  for(const id in marks)if(!want[id]){gmap.removeLayer(marks[id]);delete marks[id]}
+  for(const [id,p] of Object.entries(want)){const old=t-(p.t||0)>30000;
+    const ic=L.divIcon({className:'pin'+(old?' old':''),iconSize:[0,0],html:`<div><b>${esc(p.name)}${old?' · '+Math.round((t-p.t)/1000)+'s':''}</b><i style="background:${isIt?'#ffd23f':'#3b8bff'}"></i></div>`});
+    if(!marks[id])marks[id]=L.marker([p.lat,p.lng],{icon:ic}).addTo(gmap);else marks[id].setLatLng([p.lat,p.lng]).setIcon(ic)}
+  // onderste paneel
+  if(isIt){
+    $('shTitle').textContent='Tik iemand aan';
+    const l=G.lastTag,rows=Object.entries(ps).filter(([id])=>id!==me).map(([id,p])=>{
+      const d=pos&&p.lat!=null?dist(pos.lat,pos.lng,p.lat,p.lng):Infinity;
+      const cool=l&&l.from===id&&l.to===me&&t-l.t<s.cool*1000?Math.ceil((s.cool*1000-(t-l.t))/1000):0;
+      return {id,p,d,cool}}).sort((a,b)=>a.d-b.d);
+    const html=rows.map(o=>`<div class="tl"><div><b>${esc(o.p.name)}</b><span>${o.d<Infinity?fmtM(o.d)+' van jou':'geen locatie'}${o.p.t?' · '+Math.round((t-o.p.t)/1000)+' s oud':''}</span></div><button data-tag="${esc(o.id)}" ${o.cool?'disabled':''}>${o.cool?o.cool+'s':'TIK'}</button></div>`).join('');
+    if($('tlist').dataset.h!==html){$('tlist').innerHTML=html;$('tlist').dataset.h=html}
+  }else{
+    $('shTitle').textContent='Spelers';
+    const html=Object.entries(ps).map(([id,p])=>`<div class="tl"><div><b>${esc(p.name)}${id===me?' (jij)':''}</b><span>${id===G.tagger?'tikker':'loper'} · ${st(id).hits||0}× getikt</span></div><span></span></div>`).join('');
+    if($('tlist').dataset.h!==html){$('tlist').innerHTML=html;$('tlist').dataset.h=html}
+  }
+  $('btnEnd').hidden=G.host!==me;
+}
+$('tlist').onclick=e=>{const b=e.target.closest('button[data-tag]');if(b&&!b.disabled&&G.tagger===me){b.disabled=true;tag(b.dataset.tag)}};
+
+function renderEnd(){const ps=G.players||{},end=Math.min(G.endAt,now());
+  const rows=Object.entries(ps).map(([id,p])=>({n:p.name,me:id===me,tt:(st(id).tTime||0)+(id===G.tagger?end-G.taggerSince:0),h:st(id).hits||0})).sort((a,b)=>a.tt-b.tt);
+  const f=ms=>Math.floor(ms/60000)+'m '+String(Math.floor(ms/1000)%60).padStart(2,'0')+'s';
+  $('res').innerHTML=rows.map((o,i)=>`<li><span><b>${i+1}.</b> ${esc(o.n)}${o.me?' (jij)':''}</span><span>${f(o.tt)} tikker · ${o.h}× getikt</span></li>`).join('')}
+
+/* ---------- state-machine ---------- */
+function onState(){
+  if(!G){toast('Spel niet gevonden');ls.del('tr_code');code=null;show('home');return}
+  if(!lastSent.t)sendPos(true);
+  if(G.status==='lobby'){show('lobby');renderLobby()}
+  else if(G.status==='live'){if(!$('game').classList.contains('on'))show('game');
+    const isIt=G.tagger===me,changed=isIt!==wasIt;wasIt=isIt;
+    if(changed&&isIt){$('flash').style.display='flex';beep(988,.2,3)}
+    if(changed)sendPos(true);
+    const l=G.lastTag;if(l&&seenTag!==l.t){seenTag=l.t;
+      const a=G.players[l.from]?.name||'?',b=G.players[l.to]?.name||'?';
+      if(l.from===me)toast('Je tikte '+b+'!',true);else if(l.to!==me)toast(a+' tikte '+b+'. Nieuwe tikker!');}
+    renderGame()}
+  else if(G.status==='ended'){show('end');renderEnd()}
+}
+function render(){if(!G)return;if(G.status==='lobby')renderLobby();else if(G.status==='live')renderGame()}
+setInterval(render,1000);
+
+/* automatisch terug in je spel na herladen */
+const saved=ls.get('tr_code');if(saved&&!qc&&!new URLSearchParams(location.search).get('as')){store.exists(saved).then(x=>{if(x)enter(saved);else ls.del('tr_code')})}
+}
+</script>
+</body>
+</html>
